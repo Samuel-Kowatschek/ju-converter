@@ -1,7 +1,7 @@
 // Alle UI-Texte zentral (später de/en möglich). Standard: Deutsch.
 import { fmt } from "./ui.js";
 
-export const VERSION = "v2.3";
+export const VERSION = "v2.4";
 
 export const TEXT = {
   title: "Toolbox",
@@ -25,6 +25,28 @@ export const TEXT = {
     'Lizenzen: <a href="vendor/ffmpeg/LICENSE-NOTICE.txt">ffmpeg</a>, ' +
     '<a href="fonts/OFL.txt">Bricolage Grotesque (OFL)</a>.',
 
+  volume: {
+    legend: "Lautstärke",
+    gain: "Pegel",
+    reset: "0 dB",
+    measure: "Lautheit messen",
+    auto: (t) => `Auf ${t} LUFS`,
+    measuring: "Messe Lautheit ...",
+    before: "Original",
+    beforeMono: "Original (als Mono)",
+    after: "Nach Anpassung (ca.)",
+    peak: "Peak",
+    limited: "Limiter",
+    hint: "LUFS = wahrgenommene Lautheit. Instagram & Co. zielen auf ca. -14 LUFS.",
+    limiterNote: "Beim Lauter-Machen begrenzt ein Limiter die Spitzen auf -1 dBTP, damit nichts übersteuert.",
+    stale: "Ausschnitt geändert. Für aktuelle Werte neu messen.",
+    noAudio: "Keine Tonspur gefunden.",
+    silent: "Der Ton ist (fast) still, die Lautheit lässt sich nicht messen.",
+    measureError: "Messen fehlgeschlagen.",
+    meter: "Pegel Vorschau",
+    meterOff: "Ton einschalten für Live-Pegel",
+  },
+
   mono: {
     tab: "01.Mono",
     title: "01.Mono",
@@ -34,7 +56,7 @@ export const TEXT = {
     go: "Umwandeln",
     badType: "Dieses Format wird nicht unterstützt. Erlaubt: MP4, MOV, M4V, MKV, WebM.",
     noAudio: "Keine Tonspur gefunden.",
-    alreadyMono: "Die Tonspur ist schon mono. Es gibt nichts umzuwandeln.",
+    alreadyMono: "Die Tonspur ist schon mono und die Lautstärke unverändert. Es gibt nichts umzuwandeln.",
     converting: "Wandle um ...",
     surroundNote: (n) => `Hinweis: ${n} Tonspur(en) mit mehr als 2 Kanälen (Surround -> Mono).`,
     done: (a, b) => `Fertig. Größe vorher: ${fmt(a)}, nachher: ${fmt(b)}.`,

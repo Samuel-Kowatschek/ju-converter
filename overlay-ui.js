@@ -3,6 +3,8 @@ import { TEXT } from "./text.js";
 import { $, bindDrop, createOutput } from "./ui.js";
 import { engine, WARN_BYTES, MAX_BYTES, getExt, BusyError } from "./engine.js";
 import { VIDEO_EXTS, FORMATS, outputName, compose, probeVideoSize } from "./overlay.js";
+import { createVolume, fmtDb } from "./volume-ui.js";
+import { LIMIT_DBTP } from "./loudness.js";
 
 const T = TEXT.overlay;
 const DEFAULT_CANVAS = FORMATS.portrait;
@@ -57,20 +59,78 @@ export function initOverlay() {
     sel: $("ov-tl-sel"), head: $("ov-tl-head"),
   };
 
-  // Ton der Vorschau (Autoplay geht nur stumm, daher per Klick einschalten)
+  // Ton der Vorschau (Autoplay geht nur stumm, daher per Klick einschalten).
+  // Ab dem ersten Klick läuft der Ton über Web Audio: Verstärkung über 100 %,
+  // Limiter wie im Export und Live-Pegel. Stumm schalten dann über "out".
   const soundBtn = $("ov-sound");
   const soundLabel = $("ov-sound-label");
+  let soundOn = false;
+  let audio = null;
+  let previewGain = 0;
+
+  function ensureAudio() {
+    if (audio) return audio;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      const ctx = new Ctx();
+      const src = ctx.createMediaElementSource(vidEl);
+      const gain = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = LIMIT_DBTP; lim.knee.value = 0; lim.ratio.value = 20;
+      lim.attack.value = 0.002; lim.release.value = 0.1;
+      const an = ctx.createAnalyser();
+      an.fftSize = 2048;
+      const outGain = ctx.createGain();
+      src.connect(gain).connect(lim).connect(an).connect(outGain).connect(ctx.destination);
+      audio = { ctx, gain, an, out: outGain, buf: new Float32Array(an.fftSize) };
+      gain.gain.value = Math.pow(10, previewGain / 20);
+      outGain.gain.value = 0;
+      vidEl.muted = false;
+    } catch {
+      audio = null;
+    }
+    return audio;
+  }
+
   function renderSound() {
-    const on = !vidEl.muted;
-    soundBtn.setAttribute("aria-pressed", String(on));
-    soundLabel.textContent = on ? T.soundOff : T.soundOn;
+    soundBtn.setAttribute("aria-pressed", String(soundOn));
+    soundLabel.textContent = soundOn ? T.soundOff : T.soundOn;
   }
   soundBtn.addEventListener("click", () => {
-    vidEl.muted = !vidEl.muted;
+    soundOn = !soundOn;
+    const a = ensureAudio();
+    if (a) {
+      a.ctx.resume().catch(() => {});
+      a.out.gain.value = soundOn ? 1 : 0;
+    } else {
+      vidEl.muted = !soundOn; // Fallback ohne Web Audio (ohne Verstärkung)
+    }
     vidEl.play().catch(() => {});
     renderSound();
   });
   renderSound();
+
+  // Live-Pegel (Sample-Peak nach Verstärkung + Limiter, wie im Export)
+  const meter = { label: $("ov-meter-label"), bar: $("ov-meter-bar"), val: $("ov-meter-val"), shown: -60 };
+  meter.label.textContent = TEXT.volume.meter;
+  function updateMeter() {
+    if (!audio || audio.ctx.state !== "running") {
+      meter.bar.style.width = "0%";
+      meter.val.textContent = "";
+      meter.label.textContent = TEXT.volume.meterOff;
+      return;
+    }
+    meter.label.textContent = TEXT.volume.meter;
+    audio.an.getFloatTimeDomainData(audio.buf);
+    let peak = 0;
+    for (const x of audio.buf) peak = Math.max(peak, Math.abs(x));
+    const db = peak > 0 ? Math.max(-60, 20 * Math.log10(peak)) : -60;
+    meter.shown = Math.max(db, meter.shown - 0.8); // langsam abfallen
+    meter.bar.style.width = ((meter.shown + 60) / 60) * 100 + "%";
+    meter.bar.classList.toggle("hot", meter.shown > -3);
+    meter.val.textContent = meter.shown <= -59.9 ? "-∞ dB" : `${fmtDb(meter.shown)} dB`;
+  }
 
   // Platzhalter, falls der Browser das Video nicht zeigen kann
   const ph = document.createElement("div");
@@ -120,7 +180,7 @@ export function initOverlay() {
     st.bg = k; render();
   }, true);
   chips($("ov-trims"), "ov-trim", Object.entries(T.trimModes), st.trimMode, (k) => {
-    st.trimMode = k; applyTrimMode(); seekToStart();
+    st.trimMode = k; applyTrimMode(); seekToStart(); vol.invalidate();
   });
   chips($("ov-layers"), "ov-layer", Object.entries(T.layers), st.layer, (k) => {
     st.layer = k; render();
@@ -196,9 +256,10 @@ export function initOverlay() {
     }
   }
 
-  trimEl.start.addEventListener("input", () => { setStart(Number(trimEl.start.value)); seekToStart(); });
+  trimEl.start.addEventListener("input", () => { setStart(Number(trimEl.start.value)); seekToStart(); vol.invalidate(); });
   trimEl.end.addEventListener("input", () => {
     setEnd(Number(trimEl.end.value));
+    vol.invalidate();
     // Vorschau kurz vor das Ende setzen, damit man den Schnittpunkt sieht
     if (!vidEl.hidden) try { vidEl.currentTime = Math.max(st.trim.start, st.trim.end - 1); } catch {}
   });
@@ -213,9 +274,24 @@ export function initOverlay() {
       }
       trimEl.head.style.left = (Math.min(now, st.dur) / st.dur) * 100 + "%";
     }
+    updateMeter();
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
+
+  // ---------- Lautstärke ----------
+  const currentTrim = () => {
+    const t = st.trim;
+    return st.dur && (t.start > 0.05 || t.end < st.dur - 0.05) ? { start: t.start, end: t.end } : null;
+  };
+  const vol = createVolume("ov", {
+    getFile: () => st.video,
+    getTrim: currentTrim,
+    onGain: (db) => {
+      previewGain = db;
+      if (audio) audio.gain.gain.value = Math.pow(10, db / 20);
+    },
+  });
 
   // ---------- Geometrie ----------
   function fit(nat, mode) {
@@ -346,6 +422,7 @@ export function initOverlay() {
     drop.classList.add("has-file");
     st.video = null; st.vNat = null; st.v = null;
     setDuration(0);
+    vol.reset();
     render();
     if (!VIDEO_EXTS.includes(getExt(file.name))) return out.status(T.badVideo, "error");
     if (!checkSize(file)) return;
@@ -431,10 +508,10 @@ export function initOverlay() {
       bg: css.getPropertyValue(`--juicy-${st.bg}`).trim(),
       v: { ...st.v }, p: { ...st.p },
       trim: null,
+      gain: vol.gain,
     };
     // Zuschneiden nur, wenn nicht das ganze Video gewählt ist
-    const t = st.trim;
-    if (st.dur && (t.start > 0.05 || t.end < st.dur - 0.05)) job.trim = { start: t.start, end: t.end };
+    job.trim = currentTrim();
     const len = job.trim ? job.trim.end - job.trim.start : st.dur;
     try {
       await engine.lock(async () => {

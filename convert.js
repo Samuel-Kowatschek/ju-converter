@@ -1,5 +1,8 @@
 // Tool 01: Tonspur Stereo -> Mono. Bild wird nicht neu kodiert.
 import { engine, getExt, baseName } from "./engine.js";
+import { audioChain, parseAudioStreams } from "./loudness.js";
+
+export { parseAudioStreams };
 
 // Endung -> Audio-Codec
 export const CODECS = {
@@ -16,29 +19,6 @@ export function outputName(name) {
   return `${baseName(name)}_mono.${getExt(name)}`;
 }
 
-// Tonspuren aus dem ffmpeg-Log lesen
-export function parseAudioStreams(log) {
-  const streams = [];
-  for (const line of log.split("\n")) {
-    const m = /Stream #\d+:\d+.*?: Audio: (\w+).*/.exec(line);
-    if (!m) continue;
-    const layout = /\d+ Hz, ([^,]+)/.exec(line);
-    const kbps = /(\d+) kb\/s/.exec(line);
-    const ch = layout ? layout[1].trim() : "";
-    let channels = 2;
-    if (/^mono/.test(ch) || /^1 channels?/.test(ch)) channels = 1;
-    else if (/^stereo/.test(ch)) channels = 2;
-    else {
-      const n = /^(\d+)\.(\d)/.exec(ch);
-      const c = /^(\d+) channels/.exec(ch);
-      if (n) channels = Number(n[1]) + Number(n[2]);
-      else if (c) channels = Number(c[1]);
-      else channels = 3;
-    }
-    streams.push({ codec: m[1], channels, kbps: kbps ? Number(kbps[1]) : null });
-  }
-  return streams;
-}
 
 // Datei einlesen und Tonspuren analysieren. Die Eingabe bleibt im MEMFS liegen.
 export async function analyze(file) {
@@ -55,12 +35,18 @@ export async function analyze(file) {
 }
 
 // Umwandeln. Setzt analyze() voraus.
-export async function convert(file, streams) {
+// gain: Lautstärke-Anpassung in dB (0 = unverändert)
+export async function convert(file, streams, gain = 0) {
   const ext = getExt(file.name);
   const inName = "mono_in." + ext;
   const outName = "mono_out." + ext;
   const bitrate = streams.find((s) => s.kbps)?.kbps;
   const br = bitrate ? `${bitrate}k` : FALLBACK_BITRATE;
+  // Pro Tonspur: auf Mono mischen (je 50 %), dann Lautstärke + Limiter
+  const filters = streams.flatMap((s, i) => {
+    const chain = audioChain({ channels: s.channels, gain });
+    return chain ? [`-filter:a:${i}`, chain] : [];
+  });
   try {
     const code = await engine.exec([
       "-i", inName,
@@ -72,6 +58,7 @@ export async function convert(file, streams) {
       "-c:v", "copy",
       "-c:s", "copy",
       "-ac", "1",
+      ...filters,
       "-c:a", CODECS[ext],
       "-b:a", br,
       outName,

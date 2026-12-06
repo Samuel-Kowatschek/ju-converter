@@ -4,6 +4,7 @@ import { $, bindDrop, createOutput } from "./ui.js";
 import { engine, WARN_BYTES, MAX_BYTES, getExt, BusyError } from "./engine.js";
 import { CODECS, outputName, analyze, convert, discard } from "./convert.js";
 import { initOverlay } from "./overlay-ui.js";
+import { createVolume } from "./volume-ui.js";
 
 // ---------- Rahmen ----------
 $("t-title").textContent = TEXT.title;
@@ -56,12 +57,14 @@ go.textContent = T.go;
 
 let current = null;
 let running = false;
+const vol = createVolume("mono", { getFile: () => current, mono: true });
 
 function pick(file) {
   if (running) return;
   out.reset();
   current = null;
   go.disabled = true;
+  $("mono-vol-wrap").hidden = true;
   drop.classList.add("has-file");
   info.hidden = false;
   info.textContent = TEXT.size(file.name, file.size);
@@ -69,6 +72,8 @@ function pick(file) {
   if (file.size >= MAX_BYTES) return out.status(TEXT.tooBig, "error");
   if (file.size >= WARN_BYTES) out.status(TEXT.warnBig, "warn");
   current = file;
+  vol.reset();
+  $("mono-vol-wrap").hidden = false;
   go.disabled = false;
 }
 
@@ -92,7 +97,7 @@ async function run() {
         out.hideProgress();
         return out.status(T.noAudio, "error");
       }
-      if (streams.every((s) => s.channels === 1)) {
+      if (streams.every((s) => s.channels === 1) && vol.gain === 0) {
         await discard(file);
         out.hideProgress();
         return out.status(T.alreadyMono, "ok");
@@ -103,7 +108,7 @@ async function run() {
         const pct = out.progress(p);
         if (pct != null) out.status(TEXT.progress(pct), "info");
       };
-      const blob = await convert(file, streams);
+      const blob = await convert(file, streams, vol.gain);
       const name = outputName(file.name);
       out.progress(1);
       out.download(blob, name, TEXT.download(name));

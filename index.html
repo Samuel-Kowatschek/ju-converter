@@ -43,6 +43,25 @@
         </label>
         <p id="mono-info" class="fileinfo" hidden></p>
 
+        <div id="mono-vol-wrap" hidden>
+          <fieldset class="chips vol" id="mono-vol-box">
+            <legend id="mono-vol-legend"></legend>
+            <div class="sliders">
+              <label class="slider"><span id="mono-gain-label"></span><input id="mono-gain" type="range" step="0.5" value="0"><output id="mono-gain-out"></output></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-ghost" id="mono-gain-reset"></button>
+              <button type="button" class="btn btn-ghost" id="mono-measure"></button>
+              <button type="button" class="btn btn-ghost" id="mono-gain-auto" disabled></button>
+            </div>
+            <div class="loud" id="mono-loud" hidden>
+              <div class="loud-cell" id="mono-loud-before"></div>
+              <div class="loud-cell" id="mono-loud-after"></div>
+            </div>
+            <p class="note vol-note" id="mono-loud-note" aria-live="polite"></p>
+          </fieldset>
+        </div>
+
         <button id="mono-go" type="button" class="btn" disabled></button>
 
         <div class="output">
@@ -121,6 +140,28 @@
               <label class="slider"><span id="o-start"></span><input id="ov-start" type="range" min="0" step="0.1"><output id="ov-start-out"></output></label>
               <label class="slider" id="ov-end-row"><span id="o-end"></span><input id="ov-end" type="range" min="0" step="0.1"><output id="ov-end-out"></output></label>
             </div>
+          </fieldset>
+
+          <fieldset class="chips vol" id="ov-vol-box">
+            <legend id="ov-vol-legend"></legend>
+            <div class="sliders">
+              <label class="slider"><span id="ov-gain-label"></span><input id="ov-gain" type="range" step="0.5" value="0"><output id="ov-gain-out"></output></label>
+            </div>
+            <div class="meter" id="ov-meter">
+              <span class="meter-label" id="ov-meter-label"></span>
+              <div class="meter-track"><div class="meter-bar" id="ov-meter-bar"></div><div class="meter-mark"></div></div>
+              <output id="ov-meter-val"></output>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-ghost" id="ov-gain-reset"></button>
+              <button type="button" class="btn btn-ghost" id="ov-measure"></button>
+              <button type="button" class="btn btn-ghost" id="ov-gain-auto" disabled></button>
+            </div>
+            <div class="loud" id="ov-loud" hidden>
+              <div class="loud-cell" id="ov-loud-before"></div>
+              <div class="loud-cell" id="ov-loud-after"></div>
+            </div>
+            <p class="note vol-note" id="ov-loud-note" aria-live="polite"></p>
           </fieldset>
 
           <fieldset class="chips">

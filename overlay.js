@@ -1,6 +1,7 @@
 // Tool 02: Video hinter ein PNG legen (PNG mit Transparenz liegt oben).
 // Ergebnis ist immer MP4 (H.264 + AAC), weil das Bild neu berechnet werden muss.
 import { engine, getExt, baseName } from "./engine.js";
+import { gainFilter } from "./loudness.js";
 
 export const VIDEO_EXTS = ["mp4", "mov", "m4v", "mkv", "webm"];
 
@@ -33,7 +34,7 @@ export function parseFps(log) {
 const sec = (n) => Math.max(0, n).toFixed(3);
 
 // Filtergraph: Hintergrundfarbe -> Video -> PNG obendrauf
-export function buildArgs({ vIn, pIn, out, fps, canvas, bg, v, p, trim }) {
+export function buildArgs({ vIn, pIn, out, fps, canvas, bg, v, p, trim, gain = 0, hasAudio = true }) {
   const W = even(canvas.w);
   const H = even(canvas.h);
   const color = "0x" + bg.replace("#", "");
@@ -44,6 +45,7 @@ export function buildArgs({ vIn, pIn, out, fps, canvas, bg, v, p, trim }) {
     `[bg][v]overlay=${Math.round(v.x)}:${Math.round(v.y)}:shortest=1[t];` +
     `[t][p]overlay=${Math.round(p.x)}:${Math.round(p.y)}:shortest=1:format=auto,format=yuv420p[out]`;
   // Ausschnitt: -ss/-t vor -i schneidet Bild und Ton (exakt, da neu kodiert wird)
+  const af = hasAudio ? gainFilter(gain) : null;
   const cut = trim ? ["-ss", sec(trim.start), "-t", sec(trim.end - trim.start)] : [];
   return [
     ...cut,
@@ -53,6 +55,7 @@ export function buildArgs({ vIn, pIn, out, fps, canvas, bg, v, p, trim }) {
     "-map", "[out]",
     "-map", "0:a:0?",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+    ...(af ? ["-af", af] : []),
     "-c:a", "aac", "-b:a", "192k",
     "-shortest",
     "-movflags", "+faststart",
@@ -78,7 +81,7 @@ export async function probeVideoSize(file) {
   }
 }
 
-// job: { video: File, png: File, canvas, bg, v, p, trim: {start, end} | null } (Koordinaten in Ausgabe-Pixeln)
+// job: { video: File, png: File, canvas, bg, v, p, trim: {start, end} | null, gain: dB } (Koordinaten in Ausgabe-Pixeln)
 export async function compose(job) {
   const vIn = "ov_in." + getExt(job.video.name);
   const pIn = "ov_in.png";
@@ -87,8 +90,9 @@ export async function compose(job) {
     await engine.write(vIn, job.video);
     await engine.exec(["-hide_banner", "-i", vIn]); // nur für die Bildrate
     const fps = parseFps(engine.log);
+    const hasAudio = /Stream #\d+:\d+.*?: Audio:/.test(engine.log);
     await engine.write(pIn, job.png);
-    const code = await engine.exec(buildArgs({ ...job, vIn, pIn, out, fps }));
+    const code = await engine.exec(buildArgs({ ...job, vIn, pIn, out, fps, hasAudio }));
     if (code !== 0) throw new Error("ffmpeg exit " + code);
     const data = await engine.read(out);
     return new Blob([data], { type: "video/mp4" });
